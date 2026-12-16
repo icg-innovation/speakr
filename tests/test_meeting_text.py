@@ -34,6 +34,13 @@ def test_active_speakers(tmp_path):
     assert activity.apply(recording)
     assert recording.participants == 'Alex, Sam'
     assert not activity.apply(recording)
+    # Zoom can finish with a lit tile and no closing edge. Never fill
+    # the gap to the end of the file, even if another event arrives late.
+    rows = [dict(header, platform='zoom')] + [
+        dict(type='hint', name='Alex', t=1767225600000 + t * 1000, isEnd=False)
+        for t in (1, 3, 5, 50)]
+    tape.write_text(''.join(json.dumps(row, separators=(',', ':')) + '\n' for row in rows))
+    assert intervals(tmp_path, 'Meeting bot') == [[1, 3, 'Alex'], [3, 5, 'Alex']]
     tape.write_text('bad')
     assert not intervals(tmp_path, 'Meeting bot')
 

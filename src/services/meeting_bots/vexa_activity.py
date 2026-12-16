@@ -47,7 +47,9 @@ def _read(stream, platform, origin, bot_name):
             continue
         if now < previous:
             return []
-        if len(active) == 1 and previous < now:
+        # Teams and Zoom refresh a lit tile about every two seconds.
+        # Never attribute a long gap after a lost end event.
+        if len(active) == 1 and 0 < now - previous <= 5:
             spans.append([previous, now, next(iter(active))])
         if end:
             active.discard(name)
@@ -58,5 +60,6 @@ def _read(stream, platform, origin, bot_name):
                 active.clear()
             active.add(name)
         previous = now
-    # An incomplete tape must never extend a final name over unknown speech.
-    return spans if not active else []
+    # The call may have ended during a turn. Retain only intervals already
+    # bounded by two events. Never extrapolate from the last heartbeat.
+    return spans
