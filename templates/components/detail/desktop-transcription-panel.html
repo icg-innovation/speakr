@@ -50,6 +50,13 @@
                 <i class="fas fa-search"></i>
             </button>
 
+            {% if config.get('ENABLE_TEXT_SHARING') %}
+            <a v-if="selectedRecording && selectedRecording.id && !selectedRecording.incognito && !selectedRecording.is_shared"
+               :href="'{{ request.script_root }}/text-shares/manage/' + selectedRecording.id"
+               title="Share text" aria-label="Share text" class="btn btn--icon" target="_blank" rel="noopener">
+                <i class="fas fa-share-nodes"></i>
+            </a>
+            {% endif %}
             <!-- Copy -->
             <button @click="copyTranscription"
                     class="btn btn--icon"

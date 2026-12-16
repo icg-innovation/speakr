@@ -1,0 +1,136 @@
+import json
+import re
+import uuid
+from types import SimpleNamespace
+
+import pytest
+
+from src.services.meeting_bots import activity
+from src.services.meeting_bots.vexa_activity import intervals
+
+
+def test_active_speakers(tmp_path):
+    # Synthetic Vexa output. Recording starts after admission.
+    (tmp_path / 'sample.botlog.txt').write_text(
+        '2026-01-01T00:00:00.000Z LOG [page] [record-chunker] MediaRecorder started (audio/webm)\n')
+    tape = tmp_path / 'sample.captured-signal.jsonl'
+    header = dict(type='captured_signal_header', v=1, platform='teams')
+    edges = [('Alex', 0, False), ('Sam', 4, False), ('Alex', 5, True), ('Sam', 9, True)]
+    rows = [header, dict(pcm='private')] + [
+        dict(type='hint', name=n, t=1767225600000 + t * 1000, isEnd=e) for n, t, e in edges]
+    tape.write_text(''.join(json.dumps(row, separators=(',', ':')) + '\n' for row in rows))
+    spans = intervals(tmp_path, 'Meeting bot')
+    assert spans == [[0, 4, 'Alex'], [5, 9, 'Sam']]
+    labels = ['SPEAKER_00', 'SPEAKER_01']
+    segments = [dict(speaker=label, start_time=i*5, end_time=i*5+4, sentence='Hello.')
+                for i, label in enumerate(labels)]
+    assert activity.match(segments, spans) == dict(zip(labels, ['Alex', 'Sam']))
+    for invalid in ([], [[0, 2, 'Alex']], [[0, 4, '<img>']], [[0, 2, 'Sam'], [2, 4, 'Alex']],
+                    [[0, 4, 'Alex'], [3, 5, 'Sam']]):
+        assert not activity.match(segments, invalid)
+    recording = SimpleNamespace(id=1, user_id=2, created_at=3, transcription=json.dumps(segments))
+    activity.remember(recording, SimpleNamespace(speaker_activity=lambda h: spans), 'opaque')
+    assert not activity.apply(SimpleNamespace(id=1, user_id=3, created_at=3))
+    assert activity.apply(recording)
+    assert recording.participants == 'Alex, Sam'
+    assert not activity.apply(recording)
+    tape.write_text('bad')
+    assert not intervals(tmp_path, 'Meeting bot')
+
+
+@pytest.fixture
+def accounts(monkeypatch):
+    from src.app import app, db
+    from src.models import User, Recording
+    from src.models.sharing import TextShare
+    monkeypatch.setitem(app.config, 'ENABLE_TEXT_SHARING', True)
+    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
+    for key, value in dict(ENABLE_SSO='true', SSO_PROVIDER_NAME='Test',
+                           SSO_DISABLE_PASSWORD_LOGIN='true', SSO_ALLOWED_DOMAINS='example.test',
+                           SSO_REQUIRE_VERIFIED_EMAIL='true').items():
+        monkeypatch.setenv(key, value)
+    with app.app_context():
+        suffix = uuid.uuid4().hex[:8]
+        users = [User(username=n+suffix, email=n+suffix+'@'+domain, password='x',
+                      sso_subject=n+suffix, sso_provider='Test') for n, domain in
+                 [('owner', 'example.test'), ('reader', 'example.test'), ('third', 'example.test'),
+                  ('foreign', 'elsewhere.test')]]
+        db.session.add_all(users)
+        db.session.flush()
+        rec = Recording(user_id=users[0].id, title='private-title', status='COMPLETED',
+                        original_filename='private.wav', audio_path='local://private.wav',
+                        transcription=json.dumps([dict(speaker='Alex', sentence='<script>hello</script>',
+                                                        extra='private-field')]),
+                        summary='minutes here', notes='private-note')
+        db.session.add(rec)
+        db.session.commit()
+        rid = rec.id
+        ids = [(u.id, u.get_id(), u.email) for u in users]
+    try:
+        yield app, rid, ids
+    finally:
+        with app.app_context():
+            TextShare.query.filter_by(recording_id=rid).delete()
+            db.session.delete(db.session.get(Recording, rid))
+            for uid, _, _ in ids:
+                db.session.delete(db.session.get(User, uid))
+            db.session.commit()
+
+
+def test_share_is_text_only(accounts):
+    from src.models import InternalShare
+    app, rid, users = accounts
+    manage = f'/text-shares/manage/{rid}'
+    view = f'/text-shares/view/{rid}'
+
+    def login(index):
+        c = app.test_client()
+        with c.session_transaction() as session:
+            session['_user_id'] = users[index][1]
+            session['_fresh'] = True
+        return c
+
+    owner, reader, third, outsider = map(login, range(4))
+    assert app.test_client().get(view).status_code in (302, 403)
+    home = owner.get('/', environ_overrides={'SCRIPT_NAME': '/demo'})
+    assert b'/demo/text-shares/manage/' in home.data and b'/demo/text-shares/' in home.data
+    assert b'class=+style+' not in home.data
+    assert reader.get(manage).status_code == 404
+    assert outsider.get('/text-shares/').status_code == 403
+    assert reader.get(view).status_code == 404
+    assert owner.post(manage, data={'email': users[1][2], 'minutes': '1'}).status_code == 400
+    form = owner.get(manage)
+    assert form.status_code == 200
+    token = re.search(rb'name="csrf_token" value="([^"]+)"', form.data)[1].decode()
+
+    def change(**data):
+        return owner.post(manage, data=dict(csrf_token=token, **data)).status_code
+
+    for i in (0, 3):
+        assert change(email=users[i][2], minutes='1') == 400
+    assert change(email=users[1][2]) == 400
+    assert change(email=users[1][2], transcript='1') == 303
+    assert view.encode() in reader.get('/text-shares/').data
+    assert third.get(view).status_code == 404
+    page = reader.get(view)
+    assert page.status_code == 200 and 'no-store' in page.headers['Cache-Control']
+    assert b'Alex: &lt;script&gt;' in page.data
+    assert not any(s in page.data for s in (b'minutes here', b'private-', b'private.wav', b'<audio', b'<script>'))
+    for route in (f'/audio/{rid}', f'/audio/{rid}?download=true', f'/audio/{rid}/peaks',
+                  f'/recording/{rid}/download/notes'):
+        assert reader.get(route).status_code in (403, 404)
+    with app.app_context():
+        assert not InternalShare.query.filter_by(recording_id=rid).first()
+    assert change(email=users[1][2], minutes='1') == 303
+    page = reader.get(view)
+    assert b'minutes here' in page.data and b'hello' not in page.data
+    assert change(revoke=users[1][0]) == 303
+    assert reader.get(view).status_code == 404
+
+
+def test_text_mode_blocks_recording_sharing(monkeypatch):
+    from src.utils import system_settings
+    monkeypatch.setenv('ENABLE_TEXT_SHARING', 'true')
+    monkeypatch.setattr(system_settings, 'saved_value', lambda k: True)
+    assert not system_settings.get('enable_public_sharing')
+    assert not system_settings.get('enable_internal_sharing')

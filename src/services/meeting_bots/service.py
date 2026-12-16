@@ -586,6 +586,11 @@ def run_fetch(recording, params):
             form[f'tag_ids[{index}]'] = str(tag_id)
         if bot.folder_id:
             form['folder_id'] = str(bot.folder_id)
+        try:
+            from src.services.meeting_bots.activity import remember
+            remember(recording, adapter, bot.provider_handle)
+        except Exception:
+            logger.warning("Speaker activity unavailable, continuing with audio")
         source = PathSource(path)
         try:
             result = ingest_uploaded_recording(

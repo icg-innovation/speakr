@@ -2602,6 +2602,15 @@ def transcribe_with_connector(app_context, recording_id, filepath, original_file
                 recording.transcription = None
                 return _fail_without_retry(recording, EMPTY_TRANSCRIPT_MESSAGE)
 
+            # Keep the timing evidence specific to the initial meeting import.
+            # Never train saved voice profiles from participant display names.
+            matched_activity = False
+            try:
+                from src.services.meeting_bots.activity import apply as apply_activity
+                matched_activity = apply_activity(recording)
+            except Exception:
+                current_app.logger.warning("Could not match meeting speakers, keeping diarization labels")
+
             # Calculate and save transcription duration
             transcription_end_time = time.time()
             recording.transcription_duration_seconds = int(transcription_end_time - transcription_start_time)
@@ -2654,7 +2663,7 @@ def transcribe_with_connector(app_context, recording_id, filepath, original_file
             # The branch is per recording, not per connector, so it also covers
             # embedding-capable connectors that happened to return none.
             label_user = db.session.get(User, recording.user_id)
-            if label_user and label_user.auto_speaker_labelling:
+            if not matched_activity and label_user and label_user.auto_speaker_labelling:
                 if recording.speaker_embeddings:
                     try:
                         from src.services.speaker_embedding_matcher import (

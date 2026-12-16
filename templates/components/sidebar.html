@@ -20,6 +20,16 @@
         {% with ui_slot = 'sidebar-nav' %}{% include 'themes/slot.html' %}{% endwith %}
         </template>
 
+        {% if config.get('ENABLE_TEXT_SHARING') %}
+        <a class="flex items-center gap-2 px-4 py-2 text-sm" href="{{ url_for('text_shares.inbox') }}" target="_blank" rel="noopener">
+            <i class="fas fa-inbox"></i> Shared with me
+        </a>
+        {% endif %}
+
+        {% if config.get('FORK_REVISION') %}
+        <a class="px-4 text-xs" target="_blank" rel="noopener noreferrer"
+           href="https://github.com/icg-innovation/speakr/tree/{{ config.FORK_REVISION }}">Source code · AGPLv3</a>
+        {% endif %}
         <!-- Recordings List — full-bleed: no outer horizontal padding so
              every row, section header, and active-row band runs
              edge-to-edge across the sidebar. Top padding is zero so the

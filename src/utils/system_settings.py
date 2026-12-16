@@ -484,6 +484,10 @@ def saved_value(key: str) -> Any:
 
 def get(key: str) -> Any:
     """The value in effect: saved, else .env, else the default."""
+    # Text-only deployments cannot grant recording access via a saved toggle.
+    if (key in ('enable_public_sharing', 'enable_internal_sharing')
+            and os.getenv('ENABLE_TEXT_SHARING', 'false').lower() == 'true'):
+        return False
     value = saved_value(key)
     return env_value(key) if value is None else value
 
