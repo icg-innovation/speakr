@@ -26,6 +26,13 @@
                     :aria-label="t('findReplace.find')" :title="t('findReplace.find')">
                 <i class="fas fa-search" aria-hidden="true"></i>
             </button>
+            {% if config.get('ENABLE_TEXT_SHARING') %}
+            <a v-if="selectedRecording && selectedRecording.id && !selectedRecording.incognito && !selectedRecording.is_shared"
+               :href="'{{ request.script_root }}/text-shares/manage/' + selectedRecording.id"
+               title="Share text" aria-label="Share text" class="ph-ib" target="_blank" rel="noopener">
+                <i class="fas fa-share-nodes"></i>
+            </a>
+            {% endif %}
             <button v-if="selectedRecording.transcription" type="button" class="ph-ib" data-phone-copy @click="copyTranscription"
                     :aria-label="t('tooltips.copyTranscript')" :title="t('tooltips.copyTranscript')">
                 <i class="fas fa-copy" aria-hidden="true"></i>

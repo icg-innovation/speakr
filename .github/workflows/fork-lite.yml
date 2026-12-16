@@ -1,0 +1,45 @@
+name: Fork lite
+on:
+  push:
+    branches: [release/0.12.2, feature/meeting-text]
+  pull_request:
+    branches: [release/0.12.2]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and exercise the fork inside its runtime
+        run: |
+          docker build -f Dockerfile.lite --build-arg REVISION="$GITHUB_SHA" -t speakr:test .
+          docker run --rm --entrypoint sh -v "$PWD/tests:/app/tests:ro" speakr:test -ec '
+            pip install --disable-pip-version-check pytest==9.2.0 pytest-timeout==2.4.0
+            python -m pytest -p no:cacheprovider -q tests/test_meeting_text.py tests/test_meeting_bot_service.py tests/test_auto_speaker_labelling_task_paths.py tests/test_audit_log_sharing.py'
+  publish:
+    needs: check
+    if: github.repository == 'icg-innovation/speakr' && github.event_name == 'push' && github.ref == 'refs/heads/release/0.12.2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Publish revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/icg-innovation/speakr:lite-$GITHUB_SHA"
+          docker build -f Dockerfile.lite --build-arg REVISION="$GITHUB_SHA" -t "$image" .
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"
+          docker inspect "$image" --format '{{index .RepoDigests 0}}' >> "$GITHUB_STEP_SUMMARY"

@@ -204,3 +204,16 @@ class SharedRecordingState(db.Model):
 # Hot-applied System Settings (high priority) with environment fallback.
 from src.utils.system_settings import module_attributes
 _self, __getattr__ = module_attributes(__name__, 'SHOW_USERNAMES_IN_UI')
+
+
+class TextShare(db.Model):
+    """A read-only text selection. Never a recording access grant."""
+    __tablename__ = 'text_share'
+    recording_id = db.Column(db.Integer, db.ForeignKey('recording.id', ondelete='CASCADE'), primary_key=True)
+    recipient_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True, index=True)
+    owner_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    owner_key = db.Column(db.String(64), nullable=False)
+    recipient_key = db.Column(db.String(64), nullable=False)
+    transcript = db.Column(db.Boolean, nullable=False)
+    minutes = db.Column(db.Boolean, nullable=False)
+    __table_args__ = (db.CheckConstraint('transcript OR minutes', name='ck_text_share_content'),)

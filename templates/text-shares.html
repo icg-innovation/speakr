@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shared text · Speakr</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#192841;font:16px/1.55 system-ui,sans-serif}
+main{max-width:48rem;margin:auto;padding:2rem 1rem 4rem;overflow-wrap:anywhere}
+nav,.row,form{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem}
+nav{margin-bottom:2rem}a{color:#205cb1;font-weight:600;text-underline-offset:.22rem}
+h1{font-size:1.8rem;line-height:1.2;margin:.5rem 0}h2{font-size:1.15rem;margin:0 0 .75rem}
+section,.row{margin-top:1rem;padding:1.25rem;background:white;border:1px solid #dce3ee;border-radius:14px}
+p,small{color:#455974}small{display:block;font-size:.9rem}label{display:block}
+.wide{width:100%}input,button{font:inherit;border-radius:8px;padding:.6rem .85rem;border:1px solid #a8b7ce}
+input[type=email]{display:block;margin-top:.4rem;width:100%}input[type=checkbox]{accent-color:#205cb1}
+button{background:#205cb1;color:white;cursor:pointer;border:none}.remove,[role=alert]{background:#fff1ee;color:#a13223}
+.text{white-space:pre-wrap;line-height:1.7}
+</style>
+<main>
+<nav><a href="{{ url_for('recordings.index') }}">‹ Speakr</a>
+{% if page != 'inbox' %}<a href="{{ url_for('.inbox') }}">Shared with me</a>{% endif %}</nav>
+{% macro sections(s) -%}
+{{ 'Transcript and minutes' if s.transcript and s.minutes else 'Transcript' if s.transcript else 'Minutes' }}
+{%- endmacro %}
+{% if page == 'manage' %}
+<h1>Share text</h1>
+<p>{{ recording.title or 'Recording' }} · {{ recording.created_at.strftime('%d %b %Y, %H:%M UTC') }}</p>
+<section>
+<h2>Give someone read-only access</h2>
+<p>Only the selected text and future edits are visible. Audio and personal notes stay private.
+Check speaker names and minutes before sharing.</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label class="wide">Member’s email address<input type="email" name="email" maxlength="254" required autocomplete="off"></label>
+<label><input type="checkbox" name="transcript" value="1" checked> Transcript</label>
+<label><input type="checkbox" name="minutes" value="1" checked> Minutes</label>
+<button>Share or update</button>
+</form>
+<p>Recipients can open <strong>Shared with me</strong> in Speakr. No email is sent. Enter the same address again to change access.</p>
+</section>
+{% for share, email in entries %}
+<div class="row"><div>{{ email }}<small>{{ sections(share) }}</small></div>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button name="revoke" class="remove" value="{{ share.recipient_id }}">Revoke</button></form></div>
+{% else %}<p>Only you have access.</p>{% endfor %}
+{% elif page == 'inbox' %}
+<h1>Shared with me</h1>
+<p>Read-only text shared directly with your account.</p>
+{% for share, date, email in entries %}
+<div class="row"><div><a href="{{ url_for('.view', rid=share.recording_id) }}">{{ sections(share) }}</a>
+<small>From {{ email }}</small></div><small>{{ date.strftime('%d %b %Y, %H:%M UTC') }}</small></div>
+{% else %}<section>No one has shared text with you yet.</section>{% endfor %}
+{% else %}
+<h1>{{ sections(share) }}</h1>
+<p>{{ date.strftime('%d %b %Y, %H:%M UTC') }} · From {{ email }} · Read only</p>
+{% if share.minutes %}<section><h2>Minutes</h2><div class="text">{{ minutes or 'No minutes yet.' }}</div></section>{% endif %}
+{% if share.transcript %}<section><h2>Transcript</h2><div class="text">{{ transcript or 'No transcript yet.' }}</div></section>{% endif %}
+{% endif %}
+</main>
+</html>
