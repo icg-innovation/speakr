@@ -126,12 +126,12 @@ class Stream:
             path = directory / f"chunk-{self.count + 1:06d}.bin"
             with path.open("rb") as f:
                 block = f.read(512 * 1024 + 1)
-            self.enqueue(block)
+            self.push_chunk(block)
         if finish:
             self.sealed = True
             self.inbox.put_nowait(None)
 
-    def enqueue(self, block):
+    def push_chunk(self, block):
         if not block or len(block) > 512 * 1024:
             raise ValueError("Unexpected caption chunk")
         if self.count and (block.startswith((b"\x1aE\xdf\xa3", b"OggS\x00\x02")) or block[4:8] == b"ftyp"):
@@ -255,7 +255,7 @@ def accept_chunk(session, index, block):
         return
     try:
         if not stream.sealed and not stream.failed and index == stream.count + 1:
-            stream.enqueue(block)
+            stream.push_chunk(block)
     except Exception:
         stream.stop()
     finally:
@@ -272,6 +272,11 @@ def expire():
 
 
 def take_transcript(task_key, language):
+    from flask import current_app, has_app_context
+
+    if not has_app_context() or not current_app.config.get("LIVE_CAPTIONS"):
+        return None
+
     # Only Speakr's first whole-recording transcription job. Never match
     # reprocessing, a chunk, a different owner or a partial recording.
     from src.database import db
