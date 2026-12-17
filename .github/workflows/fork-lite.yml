@@ -21,7 +21,7 @@ jobs:
           docker build -f Dockerfile.lite --build-arg REVISION="$GITHUB_SHA" -t speakr:test .
           docker run --rm --entrypoint sh -v "$PWD/tests:/app/tests:ro" speakr:test -ec '
             pip install --disable-pip-version-check pytest==9.2.0 pytest-timeout==2.4.0
-            python -m pytest -p no:cacheprovider -q tests/test_meeting_text.py tests/test_meeting_bot_service.py tests/test_auto_speaker_labelling_task_paths.py tests/test_audit_log_sharing.py'
+            python -m pytest -p no:cacheprovider -q tests/test_live_captions.py tests/test_meeting_text.py tests/test_meeting_bot_service.py tests/test_auto_speaker_labelling_task_paths.py tests/test_audit_log_sharing.py'
   publish:
     needs: check
     if: github.repository == 'icg-innovation/speakr' && github.event_name == 'push' && github.ref == 'refs/heads/release/0.12.2'

@@ -618,6 +618,10 @@ def upload_chunk(session_id, chunk_index):
     else:
         db.session.flush()
 
+    if current_app.config.get("LIVE_CAPTIONS") and batch_size <= 1:
+        from src.services.live_captions import accept_chunk
+        accept_chunk(session, chunk_index, chunk_bytes)
+
     # Manifest is best-effort; missing it doesn't break the flow.
     _write_session_manifest(session)
 

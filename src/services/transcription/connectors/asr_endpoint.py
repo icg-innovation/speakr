@@ -141,6 +141,18 @@ class ASREndpointConnector(BaseTranscriptionConnector):
         Returns:
             TranscriptionResponse with segments and speaker information
         """
+        if (self.base_url == "http://127.0.0.1:9000"
+                and self._effective_model(request).strip() in ("", "fast")
+                and request.task_key and not request.provider_task):
+            from src.services.live_captions import take_transcript
+            try:
+                text = take_transcript(request.task_key, request.language)
+            except Exception as exc:
+                logger.warning("Caption lookup failed (%s)", type(exc).__name__)
+                text = None
+            if text:
+                return TranscriptionResponse(text=text, language=request.language,
+                                             provider=self.PROVIDER_NAME, model="fast")
         params = self._build_params(request)
         if self._async_jobs_enabled():
             capabilities = self._job_capabilities()

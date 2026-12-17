@@ -1,5 +1,5 @@
 # Keep the upstream lite runtime, generated assets and offline dependencies
-# identical to v0.12.2. The application code and templates come from this tree.
+# from v0.12.2. The fork supplies Python, templates and recorder source modules.
 FROM docker.io/learnedmachine/speakr@sha256:943d4e494ef8d73fedc4c08c082bcb154c9f3c8ac377f58ccebe2986946d9291
 ARG REVISION=release/0.12.2
 ENV SPEAKR_FORK_REVISION=${REVISION}
@@ -8,3 +8,4 @@ LABEL org.opencontainers.image.source="https://github.com/icg-innovation/speakr"
       org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY src /app/src
 COPY templates /app/templates
+COPY static/js/modules/composables/audio.js static/js/modules/composables/live-captions.js /app/static/js/modules/composables/

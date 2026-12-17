@@ -119,12 +119,25 @@
 
             <!-- STATE 1: Recording in progress — notes fill space, no accordion -->
             <template v-if="isRecording">
+                {% if config.get('LIVE_CAPTIONS') %}
+                <section v-if="captions.visible" class="flex-1 min-h-0 flex flex-col p-2 md:p-3">
+                    <strong role="status" class="text-sm text-[var(--text-secondary)] mb-1.5"
+                            v-text="captions.message"></strong>
+                    <div ref="captionPanel" role="log" aria-label="Live transcript" tabindex="0"
+                         class="flex-1 min-h-0 overflow-y-auto rounded-lg bg-[var(--bg-primary)] p-3 text-left">
+                        <p v-for="line in captions.lines" :key="line.start" class="mb-1">
+                            <small class="text-[var(--text-muted)] mr-2" v-text="line.time"></small>
+                            <span v-text="line.text"></span>
+                        </p>
+                    </div>
+                </section>
+                {% endif %}
                 <div class="flex-1 min-h-0 flex flex-col p-2 md:p-3">
                     <label for="recordingNotes" class="block text-sm font-medium text-[var(--text-secondary)] mb-1.5 flex-shrink-0">
                         <i class="fas fa-pencil-alt mr-1"></i>
                         ${ t('recording.notesMarkdownLabel') }
                     </label>
-                    <div class="recording-notes-editor recording-active" style="min-height: 150px;">
+                    <div class="recording-notes-editor recording-active" {% if config.get('LIVE_CAPTIONS') %}:style="{minHeight: captions.visible ? 0 : '150px'}"{% else %}style="min-height: 150px;"{% endif %}>
                         <textarea ref="recordingNotesEditor" v-model="recordingNotes"
                                   class="w-full h-full bg-[var(--bg-input)] border border-[var(--border-secondary)] rounded-lg p-2 md:p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ring-focus)] resize-none"
                                   :placeholder="t('form.notesPlaceholder')"></textarea>

@@ -19,6 +19,37 @@ access for an existing account. Shared with me opens live, read-only text.
 No public links, notification emails, directory search, notes or media.
 Revoke prevents future reads. A recipient can still copy text already seen.
 
+## Live microphone transcription
+
+For the CPD lite portal, use one Gunicorn process with threads, the source
+frontend modules (SPEAKR_JS_BUNDLE=false), ENABLE_SERVER_RECORDING_CHUNKS=true,
+ASR_BASE_URL=http://127.0.0.1:9000 and ENABLE_LIVE_CAPTIONS=true. Enable
+only after the matching dispatcher and worker support X-Speakr-Stream and
+return aligned Fast words. Leave the switch off elsewhere. Restart the
+portal with the switch off to roll back. There is no database migration.
+
+Choose **New recording → Record → Microphone → Live transcript**.
+The checkbox resets after each recording. Captions share the authenticated
+recorder upload. They are not available offline, in incognito mode, on
+resumed recordings or through a meeting bot. Read along above the notes
+and scroll upwards to pause following. A quiet boundary after 1.5 seconds
+or the quietest recent frame by six seconds ends a section. Queueing, model
+load, inference and display refresh add latency. Words at cuts can be
+misrecognised. Check the transcript before sharing.
+
+Fast reuses a complete, aligned preview for the initial transcription.
+The saved recording still goes through normal stitching and conversion.
+Missing intervals, changed language, unsupported input, restart, queue
+pressure or an expired session can require a full transcription. Reprocess
+always starts fresh. Meeting runs MOSS over the audio for speaker labels.
+Turn captions off for a single MOSS pass.
+
+Caption text and alignment are temporary in the portal. An unsealed
+session expires after a minute without polls, a sealed one after ten
+minutes. The portal allows one active stream per account, five active
+streams overall and 16 including finished previews. The final transcript
+uses normal Speakr retention. No external speech service is introduced.
+
 ## Speaker names
 
 An optional meeting adapter method speaker_activity(handle) provides
