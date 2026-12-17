@@ -497,6 +497,16 @@
                 </span>
             </label>
 
+            {% if config.get('LIVE_CAPTIONS') and server_recording_chunks_enabled %}
+            <label v-if="!incognitoMode && (!canRecordSystemAudio || recordSource === 'microphone')"
+                   class="record-check">
+                <input type="checkbox" class="checkbox" v-model="captions.enabled">
+                <span><strong>Live transcript</strong>
+                    <span class="record-check__help">Read along online. Fast reuses complete captions.
+                        Meeting processes the audio again for speaker labels.</span>
+                </span>
+            </label>
+            {% endif %}
             <!-- Microphone input. Pre-permission the device labels are
                  empty; the inline button calls getUserMedia briefly to
                  populate them. -->

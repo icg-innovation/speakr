@@ -3,6 +3,7 @@
  * Handles microphone/system audio recording with visualizers and wake lock
  */
 
+import { createCaptions } from './live-captions.js';
 import * as RecordingDB from '../db/recording-persistence.js';
 import * as IncognitoStorage from '../db/incognito-storage.js';
 import * as ServerSessions from '../db/server-recording-sessions.js';
@@ -180,6 +181,7 @@ export function useAudio(state, utils) {
     // startTime of the crash-recovery session this recording is saved under,
     // handed to the upload so only that session is cleared afterwards (#407).
     let currentRecordingSessionStartTime = null;
+    const live = createCaptions();
     let serverSessionId = null;
     let serverSessionUploader = null;
     let serverSessionMimeType = 'audio/webm';
@@ -1056,7 +1058,9 @@ export function useAudio(state, utils) {
                 }
             }
 
-            recorder.ondataavailable = async (event) => {
+            const captionId = live.state.enabled && !resumeContext && mode === 'microphone'
+                && !incognitoMode?.value && serverSessionId;
+            const saveChunk = async (event) => {
                 if (event.data.size > 0) {
                     audioChunks.value.push(event.data);
 
@@ -1097,7 +1101,18 @@ export function useAudio(state, utils) {
                 }
             };
 
-            recorder.onstop = () => {
+            // A final dataavailable handler can still be writing IndexedDB
+            // when stop fires. Seal only after all pending uploads drain.
+            let pending = Promise.resolve();
+            recorder.ondataavailable = event => {
+                if (!captionId) return saveChunk(event);
+                pending = pending.then(() => saveChunk(event)).catch(() => live.clear(true));
+            };
+            recorder.onstop = async () => {
+                if (captionId) {
+                    await pending;
+                    live.stop(serverSessionUploader);
+                }
                 const blob = new Blob(audioChunks.value, { type: mimeType });
                 audioBlobURL.value = URL.createObjectURL(blob);
                 stopSizeMonitoring();
@@ -1106,7 +1121,8 @@ export function useAudio(state, utils) {
             mediaRecorder.value = recorder;
             // Timeslice is configurable (RECORDING_CHUNK_SECONDS, default 5s):
             // smaller = finer crash recovery, larger = less server load.
-            recorder.start(_recordingChunkMs());
+            recorder.start(captionId ? 1500 : _recordingChunkMs());
+            live.start(captionId, asrLanguage.value);
             isRecording.value = true;
             // Switch to recording view immediately so pending wake-lock/notification awaits don't block Safari rendering
             currentView.value = 'recording';
@@ -1316,6 +1332,7 @@ export function useAudio(state, utils) {
         if (serverSessionId && serverSessionUploader) {
             try {
                 await serverSessionUploader.drain();
+                await live.finish();
                 // No title here on purpose: the in-app recorder has no title
                 // field, so we must NOT fabricate one. The server resolves the
                 // title through the shared resolve_upload_title helper — an
@@ -1690,6 +1707,7 @@ export function useAudio(state, utils) {
 
     // Discard recording
     const discardRecording = async () => {
+        live.clear(true);
         _clearVideoPreview();
         _stopPendingDisplayStream();
         _releaseAudioContext();
@@ -1968,6 +1986,7 @@ export function useAudio(state, utils) {
     }
 
     return {
+        captions: live.state, captionPanel: live.panel,
         startRecording,
         requestMicrophonePermission,
         confirmPendingMicrophoneSelection,

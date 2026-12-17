@@ -1290,6 +1290,15 @@ csrf.exempt(api_v1_bp)  # token clients only; browser sessions still need CSRF (
 # chunk request is a fetch call from our own SPA, which already carries
 # the token, so no exemption is needed here.
 app.register_blueprint(recording_sessions_bp)
+# Only the CPD Fast adapter supports timed live sessions. The lite image
+# ships its recorder changes as source modules, not in the upstream bundle.
+app.config['LIVE_CAPTIONS'] = (
+    os.getenv('ENABLE_LIVE_CAPTIONS', 'false').lower() == 'true'
+    and os.getenv('SPEAKR_JS_BUNDLE', 'true').lower() == 'false'
+    and os.getenv('ASR_BASE_URL', '').rstrip('/') == 'http://127.0.0.1:9000'
+)
+from src.services.live_captions import install as install_captions
+install_captions(app)
 
 # Webhooks (#275): under /api/v1, CSRF-exempt so API-token clients can
 # manage their endpoints programmatically. SPA callers still attach the
