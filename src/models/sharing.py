@@ -231,3 +231,11 @@ class PublicTextLink(db.Model):
     minutes = db.Column(db.Boolean, nullable=False)
     expires_at = db.Column(db.DateTime, nullable=False)
     __table_args__ = (db.CheckConstraint('transcript OR minutes', name='ck_public_text_content'),)
+
+
+class PublicLinkAudio(db.Model):
+    """Explicit opt-in for one revision. Existing text links have no grant."""
+    __tablename__ = 'public_link_audio'
+    link_id = db.Column(db.String(32), db.ForeignKey('public_text_link.id', ondelete='CASCADE'), primary_key=True)
+    revision = db.Column(db.String(12), nullable=False)
+    link = db.relationship(PublicTextLink, backref=db.backref('audio', uselist=False, cascade='all, delete-orphan'))

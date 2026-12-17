@@ -1,19 +1,22 @@
-"""Account grants and optional public links to selected text. They do not participate in recording_access."""
+"""Account grants and optional public links to selected text and optional audio. They do not participate in recording_access."""
 import hashlib
 import json
+import os
 import re
 import secrets
 from datetime import datetime, timedelta
 
 from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user
-from itsdangerous import Signer
+from itsdangerous import BadSignature, Signer, TimestampSigner
 from sqlalchemy import case
 
 from src.auth.sso import get_sso_config
 from src.database import db
 from src.models import Recording, User
-from src.models.sharing import PublicTextLink, TextShare
+from src.models.sharing import PublicLinkAudio, PublicTextLink, TextShare
+from src.services.storage import get_storage_service
+from src.utils.mime import recording_media_response, served_media_mime
 
 bp = Blueprint('text_shares', __name__, url_prefix='/text-shares')
 
@@ -41,7 +44,7 @@ def require_session():
     if not current_app.config.get('ENABLE_TEXT_SHARING'):
         abort(404)
     g.text_nonce = secrets.token_urlsafe(24)
-    if request.endpoint in ('text_shares.open_link', 'text_shares.read_link'):
+    if request.endpoint in ('text_shares.open_link', 'text_shares.read_link', 'text_shares.play_audio'):
         if not public_links_enabled():
             abort(404)
         return
@@ -56,8 +59,12 @@ def protect(response):
     response.headers['Referrer-Policy'] = 'same-origin'
     nonce = getattr(g, 'text_nonce', '')
     response.headers['Content-Security-Policy'] = (
-        f"script-src 'nonce-{nonce}'; connect-src 'self'; "
+        f"script-src 'nonce-{nonce}'; connect-src 'self'; media-src 'self'; "
         "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+    if request.endpoint == 'text_shares.play_audio':
+        response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Cross-Origin-Resource-Policy'] = 'same-origin'
     return response
 
 
@@ -124,28 +131,80 @@ def read_link():
     key = token.split('.')[0]
     if not secrets.compare_digest(link_signer().sign(key), token.encode('ascii')):
         abort(404)
-    row = db.session.query(PublicTextLink, User,
-                           case((PublicTextLink.transcript, Recording.transcription)),
-                           case((PublicTextLink.minutes, Recording.summary))).join(
+    link, _, transcript, minutes = authorized_link(
+        key, case((PublicTextLink.transcript, Recording.transcription)),
+        case((PublicTextLink.minutes, Recording.summary)))
+    content = {}
+    if link.transcript:
+        content['transcript'] = transcript_text(transcript)
+    if link.minutes:
+        content['minutes'] = minutes or ''
+    if not current_app.config.get('ENABLE_PUBLIC_LINK_AUDIO') or not link.audio:
+        return jsonify(content)
+    recording = db.session.get(Recording, link.recording_id)
+    if not eligible_audio(recording) or link.audio.revision != recording.audio_revision:
+        return jsonify(content)
+    # Native audio controls need byte ranges. Only the path selector, never
+    # the playback credential or link key, may appear in the request URL.
+    path = url_for('.play_audio', selector=audio_selector(key))
+    response = jsonify(**content, audio=path)
+    response.set_cookie('speakr_play', playback_signer().sign(key).decode('ascii'),
+                        secure=True, httponly=True, samesite='Strict', path=path, max_age=PLAY_SECONDS)
+    return response
+
+
+def authorized_link(key, *columns):
+    row = db.session.query(PublicTextLink, User, *columns).join(
         Recording, Recording.id == PublicTextLink.recording_id).join(
         User, User.id == PublicTextLink.owner_id).filter(
         PublicTextLink.id == key, PublicTextLink.expires_at > datetime.utcnow(),
         Recording.user_id == PublicTextLink.owner_id, User.can_share_publicly.is_(True)).one_or_none()
     if not row or identity(row[1]) != row[0].owner_key:
         abort(404)
-    link, _, transcript, minutes = row
-    content = {}
-    if link.transcript:
-        content['transcript'] = transcript_text(transcript)
-    if link.minutes:
-        content['minutes'] = minutes or ''
-    return jsonify(content)
+    return row
+
+
+PLAY_SECONDS = 4 * 60 * 60
+
+
+def playback_signer():
+    return TimestampSigner(current_app.secret_key, salt='speakr.play.v1', digest_method=hashlib.sha256)
+
+
+def audio_selector(key):
+    return hashlib.sha256(key.encode('ascii')).hexdigest()[:32]
+
+
+def eligible_audio(recording):
+    return (current_app.config.get('ENABLE_PUBLIC_LINK_AUDIO') and recording.audio_path
+            and recording.audio_path.startswith('local://') and not recording.audio_deleted_at
+            and served_media_mime(recording.mime_type, recording.audio_path).startswith('audio/'))
+
+
+@bp.get('/audio/<selector>')
+def play_audio(selector):
+    if not current_app.config.get('ENABLE_PUBLIC_LINK_AUDIO') or request.headers.get(
+            'Sec-Fetch-Site', 'same-origin') != 'same-origin':
+        abort(404)
+    try:
+        key = playback_signer().unsign(request.cookies.get('speakr_play', ''), max_age=PLAY_SECONDS).decode('ascii')
+    except (BadSignature, UnicodeError):
+        abort(404)
+    if selector != audio_selector(key):
+        abort(404)
+    link, _, recording = authorized_link(key, Recording)
+    if not link.audio or not eligible_audio(recording) or link.audio.revision != recording.audio_revision:
+        abort(404)
+    delivery = get_storage_service().get_audio_delivery(recording.audio_path, is_public=True)
+    if delivery.mode != 'local_file' or not delivery.local_path or not os.path.isfile(delivery.local_path):
+        abort(404)
+    mime = served_media_mime(recording.mime_type, recording.audio_path)
+    return recording_media_response(recording, delivery.local_path, mime, download_name='audio')
 
 
 @bp.route('/manage/<int:rid>', methods=['GET', 'POST'])
 def manage(rid):
-    recording = db.session.query(Recording.id, Recording.title, Recording.created_at).filter_by(
-        id=rid, user_id=current_user.id).first_or_404()
+    recording = Recording.query.filter_by(id=rid, user_id=current_user.id).first_or_404()
     grants = TextShare.query.filter_by(recording_id=rid, owner_id=current_user.id)
     links = PublicTextLink.query.filter_by(recording_id=rid, owner_id=current_user.id)
     can_publish = public_links_enabled() and current_user.can_share_publicly
@@ -158,14 +217,20 @@ def manage(rid):
                 abort(403)
             transcript = request.form.get('transcript') == '1'
             minutes = request.form.get('minutes') == '1'
-            if not (transcript or minutes):
+            audio = request.form.get('audio') == '1'
+            if audio and (not eligible_audio(recording) or request.form.get('revision') != recording.audio_revision):
+                error = 'Audio unavailable or changed. Review the recording before sharing.'
+            elif not (transcript or minutes):
                 error = 'Choose at least one section.'
             else:
                 now = datetime.utcnow()
                 links.filter(PublicTextLink.expires_at <= now).delete(synchronize_session=False)
-                db.session.add(PublicTextLink(
+                link = PublicTextLink(
                     recording_id=rid, owner_id=current_user.id, owner_key=identity(current_user),
-                    transcript=transcript, minutes=minutes, expires_at=now + timedelta(days=7)))
+                    transcript=transcript, minutes=minutes, expires_at=now + timedelta(days=7))
+                if audio:
+                    link.audio = PublicLinkAudio(revision=recording.audio_revision)
+                db.session.add(link)
         elif 'revoke' in request.form:
             grant = grants.filter_by(recipient_id=request.form.get('revoke', type=int)).first_or_404()
             db.session.delete(grant)
@@ -198,4 +263,5 @@ def manage(rid):
                 address = url_for('.open_link', _external=True, _anchor=token)
             active.append((link, address))
     return render_template('text-shares.html', page='manage', recording=recording, entries=entries,
-                           can_publish=can_publish, links=active, error=error), 400 if error else 200
+                           can_publish=can_publish, can_play=eligible_audio(recording),
+                           links=active, error=error), 400 if error else 200

@@ -37,6 +37,21 @@ and permission changes are checked on each read. Turning the feature off
 blocks all link reads. Revoke grants before rollback if they must remain
 invalid when the feature is enabled again.
 
+### Optional audio on a new public link
+
+Set `ENABLE_PUBLIC_LINK_AUDIO=true` alongside both text flags to offer
+**Include audio** on new public links. The checkbox starts unchecked. The
+additive `public_link_audio` table binds a grant to one link and one local
+audio revision. Existing links and account grants remain text-only. Replacing
+or deleting the audio stops playback. Private notes are excluded.
+
+Native playback uses a four-hour Secure, HttpOnly, SameSite=Strict cookie
+scoped to the player path. Exclude cookies from logs. Reopening a valid link
+refreshes playback. Each range request rechecks expiry, permissions and
+revocation. Recipients may save a copy. Disabling the flag stops audio reads
+but keeps the selected text available. Revoke links to withdraw access
+permanently before re-enabling the flag.
+
 ## Live microphone transcription
 
 For the CPD lite portal, use one Gunicorn process with threads, the source

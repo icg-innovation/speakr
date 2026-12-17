@@ -36,11 +36,15 @@ button:hover{filter:brightness(.93)}.brand{font-size:1rem;color:#205cb1;font-wei
 {% if can_publish %}
 <section>
 <h2>Public link</h2>
-<p>Anyone who can reach this site and has the link can read the selected text and future edits for seven days. No account is required. Audio and private notes stay private.</p>
+<p>Anyone who can reach this site and has the link can read the selected text and future edits for seven days. No account is required. {% if can_play %}Include audio only if everyone with the link may listen to or save the recording. Private notes stay private.{% else %}Audio and private notes stay private.{% endif %}</p>
 <form method="post">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <label><input type="checkbox" name="transcript" value="1" checked> Transcript</label>
 <label><input type="checkbox" name="minutes" value="1" checked> Minutes</label>
+{% if can_play %}
+<input type="hidden" name="revision" value="{{ recording.audio_revision }}">
+<label><input type="checkbox" autocomplete="off" name="audio" value="1"> Include audio</label>
+{% endif %}
 <button name="create_link" value="1">Create public link</button>
 </form>
 </section>
@@ -48,7 +52,7 @@ button:hover{filter:brightness(.93)}.brand{font-size:1rem;color:#205cb1;font-wei
 {% for link, address in links %}
 <section class="link">
 <div class="row">
-<div><strong>{{ sections(link) }}</strong>
+<div><strong>{{ sections(link) }}{% if link.audio %} · Audio{% if not can_play or recording.audio_revision != link.audio.revision %} (unavailable){% endif %}{% endif %}</strong>
 <small>Expires {{ link.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</small></div>
 <form method="post">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -105,6 +109,11 @@ Check speaker names and minutes before sharing.</p>
 <h1>Shared text</h1>
 <p role="status" id="status">Opening shared text…</p>
 <noscript>Enable JavaScript to open this link.</noscript>
+<section id="playback" hidden>
+<h2>Audio</h2>
+<audio controls preload="none" class="wide"></audio>
+<small hidden>Audio unavailable. Reopen the complete link to refresh playback.</small>
+</section>
 <section id="minutes" hidden><h2>Minutes</h2><div class="text"></div></section>
 <section id="transcript" hidden><h2>Transcript</h2><div class="text"></div></section>
 <script nonce="{{ g.text_nonce }}">
@@ -115,7 +124,7 @@ Check speaker names and minutes before sharing.</p>
         if (!token) throw new Error();
         const response = await fetch({{ url_for('.read_link')|tojson }}, {
             headers: {'X-Speakr-Text-Link': token},
-            cache: 'no-store', credentials: 'omit', redirect: 'error', mode: 'same-origin'
+            cache: 'no-store', credentials: 'same-origin', redirect: 'error', mode: 'same-origin'
         });
         if (response.status === 404) {
             status.textContent = 'This link is invalid, expired or revoked. Ask the sender for a new link.';
@@ -123,6 +132,14 @@ Check speaker names and minutes before sharing.</p>
         }
         if (!response.ok) throw new Error();
         const data = await response.json();
+        if (data.audio) {
+            document.querySelector('h1').textContent = 'Shared meeting';
+            const playback = document.getElementById('playback');
+            const player = playback.querySelector('audio');
+            player.addEventListener('error', () => { playback.querySelector('small').hidden = false; });
+            player.src = data.audio;
+            playback.hidden = false;
+        }
         for (const key of ['minutes', 'transcript']) {
             if (typeof data[key] !== 'string') continue;
             const section = document.getElementById(key);
