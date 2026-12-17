@@ -19,22 +19,6 @@ access for an existing account. Shared with me opens live, read-only text.
 No public links, notification emails, directory search, notes or media.
 Revoke prevents future reads. A recipient can still copy text already seen.
 
-## Speaker names
-
-An optional meeting adapter method speaker_activity(handle) provides
-ordered, non-overlapping [start_seconds, end_seconds, display_name] triples.
-A single process hands them to initial transcription, at most 32 meetings for
-six hours. Restart, absent evidence and ambiguous timing leave labels alone.
-No voice profile is enrolled. Display names are unverified and need review.
-
-The optional vexa_activity.intervals reader accepts a single isolated, temporary
-Vexa captured-signal v1 directory. It uses the MediaRecorder start in the
-corresponding bot log as time zero and Teams or Zoom hint edges. Only expose
-the resulting spans to the authenticated holder of that recording session.
-Never publish or retain the raw tape. Changes to the capture format or a
-platform layout may leave names unavailable. A meeting roster by itself
-does not establish who spoke. Matching never grants access.
-
 ## Live microphone transcription
 
 For the CPD lite portal, use one Gunicorn process with threads, the source
@@ -65,3 +49,19 @@ session expires after a minute without polls, a sealed one after ten
 minutes. The portal allows one active stream per account, five active
 streams overall and 16 including finished previews. The final transcript
 uses normal Speakr retention. No external speech service is introduced.
+
+## Speaker names
+
+An optional meeting adapter method speaker_activity(handle) provides
+ordered, non-overlapping [start_seconds, end_seconds, display_name] triples.
+A single process hands them to initial transcription, at most 32 meetings for
+six hours. Restart, absent evidence and ambiguous timing leave labels alone.
+No voice profile is enrolled. Display names are unverified and need review.
+
+The optional vexa_activity.intervals reader accepts a single isolated, temporary
+Vexa captured-signal v1 directory. It uses the MediaRecorder start in the
+corresponding bot log as time zero and Teams or Zoom hint edges. Only expose
+the resulting spans to the authenticated holder of that recording session.
+Never publish or retain the raw tape. Changes to the capture format or a
+platform layout may leave names unavailable. A meeting roster by itself
+does not establish who spoke. Matching never grants access.
