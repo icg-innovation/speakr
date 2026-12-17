@@ -15,21 +15,77 @@ p,small{color:#455974}small{display:block;font-size:.9rem}label{display:block}
 input[type=email]{display:block;margin-top:.4rem;width:100%}input[type=checkbox]{accent-color:#205cb1}
 button{background:#205cb1;color:white;cursor:pointer;border:none}.remove,[role=alert]{background:#fff1ee;color:#a13223}
 .text{white-space:pre-wrap;line-height:1.7}
+.link{border-left:4px solid #205cb1}.link input{min-width:0;flex:1 1 15rem;background:#f7f9fc}
+.link form{display:inline}.link .row{border:0;margin:0;padding:0;gap:.65rem}
+.link .row+.row{margin-top:.75rem}.link small{flex:1}
+button:hover{filter:brightness(.93)}.brand{font-size:1rem;color:#205cb1;font-weight:700}
+[hidden]{display:none!important}
 </style>
 <main>
+{% if page != 'public' %}
 <nav><a href="{{ url_for('recordings.index') }}">‹ Speakr</a>
 {% if page != 'inbox' %}<a href="{{ url_for('.inbox') }}">Shared with me</a>{% endif %}</nav>
+{% endif %}
 {% macro sections(s) -%}
 {{ 'Transcript and minutes' if s.transcript and s.minutes else 'Transcript' if s.transcript else 'Minutes' }}
 {%- endmacro %}
 {% if page == 'manage' %}
 <h1>Share text</h1>
 <p>{{ recording.title or 'Recording' }} · {{ recording.created_at.strftime('%d %b %Y, %H:%M UTC') }}</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if can_publish %}
 <section>
-<h2>Give someone read-only access</h2>
+<h2>Public link</h2>
+<p>Anyone who can reach this site and has the link can read the selected text and future edits for seven days. No account is required. Audio and private notes stay private.</p>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label><input type="checkbox" name="transcript" value="1" checked> Transcript</label>
+<label><input type="checkbox" name="minutes" value="1" checked> Minutes</label>
+<button name="create_link" value="1">Create public link</button>
+</form>
+</section>
+{% endif %}
+{% for link, address in links %}
+<section class="link">
+<div class="row">
+<div><strong>{{ sections(link) }}</strong>
+<small>Expires {{ link.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</small></div>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button name="revoke_link" class="remove" value="{{ link.id }}">Revoke link</button>
+</form>
+</div>
+{% if address %}
+<div class="row">
+<input readonly aria-label="Public link" value="{{ address }}">
+<button type="button" data-copy>Copy link</button>
+</div>
+<small role="status"></small>
+{% else %}<p>Link inactive</p>{% endif %}
+</section>
+{% endfor %}
+{% if links %}
+<script nonce="{{ g.text_nonce }}">
+for (const button of document.querySelectorAll('[data-copy]')) {
+    button.addEventListener('click', async () => {
+        const field = button.previousElementSibling;
+        const status = button.closest('section').querySelector('[role=status]');
+        try {
+            await navigator.clipboard.writeText(field.value);
+            status.textContent = 'Link copied';
+        } catch {
+            field.focus();
+            field.select();
+            status.textContent = 'Copy the selected link.';
+        }
+    });
+}
+</script>
+{% endif %}
+<section>
+<h2>Share with a Speakr member</h2>
 <p>Only the selected text and future edits are visible. Audio and personal notes stay private.
 Check speaker names and minutes before sharing.</p>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <form method="post">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <label class="wide">Member’s email address<input type="email" name="email" maxlength="254" required autocomplete="off"></label>
@@ -43,7 +99,42 @@ Check speaker names and minutes before sharing.</p>
 <div class="row"><div>{{ email }}<small>{{ sections(share) }}</small></div>
 <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <button name="revoke" class="remove" value="{{ share.recipient_id }}">Revoke</button></form></div>
-{% else %}<p>Only you have access.</p>{% endfor %}
+{% else %}<p>No individual members have access.</p>{% endfor %}
+{% elif page == 'public' %}
+<div class="brand">Speakr</div>
+<h1>Shared text</h1>
+<p role="status" id="status">Opening shared text…</p>
+<noscript>Enable JavaScript to open this link.</noscript>
+<section id="minutes" hidden><h2>Minutes</h2><div class="text"></div></section>
+<section id="transcript" hidden><h2>Transcript</h2><div class="text"></div></section>
+<script nonce="{{ g.text_nonce }}">
+(async () => {
+    const status = document.getElementById('status');
+    const token = location.hash.slice(1);
+    try {
+        if (!token) throw new Error();
+        const response = await fetch({{ url_for('.read_link')|tojson }}, {
+            headers: {'X-Speakr-Text-Link': token},
+            cache: 'no-store', credentials: 'omit', redirect: 'error', mode: 'same-origin'
+        });
+        if (response.status === 404) {
+            status.textContent = 'This link is invalid, expired or revoked. Ask the sender for a new link.';
+            return;
+        }
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        for (const key of ['minutes', 'transcript']) {
+            if (typeof data[key] !== 'string') continue;
+            const section = document.getElementById(key);
+            section.querySelector('.text').textContent = data[key] || 'No text available yet.';
+            section.hidden = false;
+        }
+        status.textContent = 'Read only';
+    } catch {
+        status.textContent = 'Unable to load the text. Check your connection and open the complete link.';
+    }
+})();
+</script>
 {% elif page == 'inbox' %}
 <h1>Shared with me</h1>
 <p>Read-only text shared directly with your account.</p>

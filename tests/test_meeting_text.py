@@ -156,3 +156,81 @@ def test_shared_tile_never_collapses_independent_voices(gap):
     assert [s["speaker"] for s in json.loads(recording.transcription)] == [
         "SPEAKER_00", "SPEAKER_01", "SPEAKER_02", "Sam"]
     assert activity.match(segments[:3], spans[:3]) == {}
+
+
+def test_public_text_links(accounts, monkeypatch):
+    from datetime import datetime, timedelta
+    from src.database import db
+    from src.models import User, Recording
+    from src.models.sharing import PublicTextLink
+
+    app, rid, users = accounts
+    owner, guest, other = (app.test_client() for _ in range(3))
+    for i, client in enumerate((owner, other)):
+        with client.session_transaction() as sess:
+            sess['_user_id'] = users[i][1]
+            sess['_fresh'] = True
+    manage = f'/text-shares/manage/{rid}'
+    root = 'https://localhost/speakr/'
+    secure = dict(base_url=root)
+    assert b'Create public link' not in owner.get(manage, **secure).data
+    assert guest.get('/text-shares/open', **secure).status_code == 404
+    monkeypatch.setitem(app.config, 'ENABLE_PUBLIC_TEXT_LINKS', True)
+    assert b'Create public link' not in owner.get(manage).data
+    page = owner.get(manage, **secure)
+    assert b'Create public link' in page.data
+    csrf = re.search(rb'name="csrf_token" value="([^"]+)"', page.data)[1].decode()
+
+    def post(**data):
+        return owner.post(manage, data=dict(csrf_token=csrf, **data),
+                          headers={'Referer': root}, **secure).status_code
+
+    def read(token):
+        return guest.get('/text-shares/content', headers={'X-Speakr-Text-Link': token}, **secure)
+
+    assert owner.post(manage, data=dict(create_link='1', transcript='1'), **secure).status_code == 400
+    assert post(create_link='1') == 400
+    assert other.get(manage, **secure).status_code == 404
+    assert guest.get(manage, **secure).status_code == 403
+    shell = guest.get('/text-shares/open', **secure)
+    assert shell.status_code == 200 and b'private-' not in shell.data
+    assert b'/speakr/text-shares/content' in shell.data
+    assert b'minutes here' not in shell.data and b'hello' not in shell.data
+    assert read('').status_code == 404
+
+    expected = {'minutes': 'minutes here', 'transcript': 'Alex: <script>hello</script>'}
+    for sections in (['minutes'], ['transcript'], ['minutes', 'transcript']):
+        assert post(create_link='1', **dict.fromkeys(sections, '1')) == 303
+        page = owner.get(manage, **secure)
+        token = re.search(rb'https://localhost/speakr/text-shares/open#([^"]+)', page.data)[1].decode()
+        assert read(token).json == {k: expected[k] for k in sections}
+        assert 'no-store' in read(token).headers['Cache-Control']
+        assert read(token[:-1] + ('a' if token[-1] != 'a' else 'b')).status_code == 404
+        key = token.split('.')[0]
+        assert read(key).status_code == 404
+        with app.app_context():
+            link = db.session.get(PublicTextLink, key)
+            assert timedelta(days=6, hours=23) < link.expires_at - datetime.utcnow() <= timedelta(days=7)
+        if len(sections) == 1:
+            assert post(revoke_link=key) == 303
+            assert read(token).status_code == 404
+    with app.app_context():
+        user = db.session.get(User, users[0][0])
+        user.can_share_publicly = False
+        db.session.commit()
+        assert read(token).status_code == 404
+        assert post(create_link='1', minutes='1') == 403
+        user.can_share_publicly = True
+        rec = db.session.get(Recording, rid)
+        rec.user_id = users[1][0]
+        db.session.commit()
+        assert read(token).status_code == 404
+        rec.user_id = users[0][0]
+        rec.summary = 'edited'
+        db.session.commit()
+        assert read(token).json['minutes'] == 'edited'
+        db.session.get(PublicTextLink, key).expires_at = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        assert read(token).status_code == 404
+        db.session.delete(db.session.get(PublicTextLink, key))
+        db.session.commit()

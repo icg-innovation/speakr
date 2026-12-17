@@ -217,3 +217,17 @@ class TextShare(db.Model):
     transcript = db.Column(db.Boolean, nullable=False)
     minutes = db.Column(db.Boolean, nullable=False)
     __table_args__ = (db.CheckConstraint('transcript OR minutes', name='ck_text_share_content'),)
+
+
+class PublicTextLink(db.Model):
+    """A revocable text selection, independent of audio and recording shares."""
+    __tablename__ = 'public_text_link'
+    id = db.Column(db.String(32), primary_key=True, default=lambda: secrets.token_hex(16))
+    recording_id = db.Column(db.Integer, db.ForeignKey('recording.id', ondelete='CASCADE'),
+                             nullable=False, index=True)
+    owner_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    owner_key = db.Column(db.String(64), nullable=False)
+    transcript = db.Column(db.Boolean, nullable=False)
+    minutes = db.Column(db.Boolean, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    __table_args__ = (db.CheckConstraint('transcript OR minutes', name='ck_public_text_content'),)

@@ -1265,6 +1265,7 @@ app.register_blueprint(shares_bp)
 from src.api.text_shares import bp as text_shares_bp
 app.config['FORK_REVISION'] = os.getenv('SPEAKR_FORK_REVISION')
 app.config['ENABLE_TEXT_SHARING'] = os.getenv('ENABLE_TEXT_SHARING', 'false').lower() == 'true'
+app.config['ENABLE_PUBLIC_TEXT_LINKS'] = os.getenv('ENABLE_PUBLIC_TEXT_LINKS', 'false').lower() == 'true'
 app.register_blueprint(text_shares_bp)
 app.register_blueprint(recordings_bp)
 app.register_blueprint(tags_bp)

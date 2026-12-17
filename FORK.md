@@ -11,13 +11,31 @@ publishes revision tags on the release branch. Deploy by digest.
 Set ENABLE_TEXT_SHARING=true only with a verified, single-provider SSO
 deployment, password sign-in disabled and an explicit SSO domain list.
 Keep account linking restricted to the original verified identity.
-This mode disables public and whole-recording sharing even when previously
+This mode disables public audio and whole-recording sharing even when previously
 enabled in settings. The new text_share table is created at startup.
 
 Owners use Share text in the transcript toolbar to grant, update or revoke
 access for an existing account. Shared with me opens live, read-only text.
-No public links, notification emails, directory search, notes or media.
+No notification emails, directory search, private notes or media.
 Revoke prevents future reads. A recipient can still copy text already seen.
+
+### Optional public text links
+
+With text sharing enabled, set `ENABLE_PUBLIC_TEXT_LINKS=true` behind a
+trusted HTTPS host. Keep the public recording switch off. Startup adds the
+`public_text_link` table. Only verified owners with public sharing permission
+can create links. Under **Share text**, select transcript, minutes or both,
+then **Create public link** and **Copy link**. Anyone who can reach the site
+and has the complete link can read the selected text and subsequent edits
+without signing in. No link is generated automatically.
+
+Links expire after seven days. **Revoke link** removes the grant immediately.
+The recipient needs JavaScript. The browser sends the signed URL fragment
+in a request header. Exclude that header and response bodies from logs.
+Do not rewrite the host or strip the fragment when sharing. Owner transfers
+and permission changes are checked on each read. Turning the feature off
+blocks all link reads. Revoke grants before rollback if they must remain
+invalid when the feature is enabled again.
 
 ## Live microphone transcription
 
