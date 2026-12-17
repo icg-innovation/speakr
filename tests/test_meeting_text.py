@@ -141,3 +141,18 @@ def test_text_mode_blocks_recording_sharing(monkeypatch):
     monkeypatch.setattr(system_settings, 'saved_value', lambda k: True)
     assert not system_settings.get('enable_public_sharing')
     assert not system_settings.get('enable_internal_sharing')
+
+
+@pytest.mark.parametrize("gap", [0, 360])
+def test_shared_tile_never_collapses_independent_voices(gap):
+    segments = [dict(speaker=f"SPEAKER_{i:02}", start_time=t, end_time=t+4, sentence="Hello")
+                for i, t in enumerate([0, 4, 8+gap, 12+gap])]
+    spans = [[seg["start_time"], seg["end_time"], name] for seg, name in
+             zip(segments, ["Alex Smith", "Alex Smith", "ALEX  SMITH", "Sam"])]
+    recording = SimpleNamespace(id=12, user_id=2, created_at=3, transcription=json.dumps(segments))
+    activity.remember(recording, SimpleNamespace(speaker_activity=lambda _: spans), "room")
+    assert activity.apply(recording)
+    assert recording.speaker_label_map == {"SPEAKER_03": "Sam"}
+    assert [s["speaker"] for s in json.loads(recording.transcription)] == [
+        "SPEAKER_00", "SPEAKER_01", "SPEAKER_02", "Sam"]
+    assert activity.match(segments[:3], spans[:3]) == {}

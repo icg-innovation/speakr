@@ -34,3 +34,8 @@ the resulting spans to the authenticated holder of that recording session.
 Never publish or retain the raw tape. Changes to the capture format or a
 platform layout may leave names unavailable. A meeting roster by itself
 does not establish who spoke. Matching never grants access.
+
+A Teams or Zoom tile can be a shared microphone. If several speaker labels
+match one display name, they stay numbered even across separate windows.
+Review and name these voices manually. The same rule applies to distinct
+participants who share a display name.

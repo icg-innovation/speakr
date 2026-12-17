@@ -60,7 +60,7 @@ def match(segments, spans):
         ends.append(end)
     totals = Counter()
     evidence = defaultdict(Counter)
-    bounds = {}
+    last_end = {}
     for segment in segments:
         label = segment['speaker']
         if not re.fullmatch(r'SPEAKER_\d+', label):
@@ -68,10 +68,9 @@ def match(segments, spans):
         start, end = segment['start_time'], segment['end_time']
         if not (0 <= start < end and math.isfinite(end)):
             return {}
-        first, last = bounds.get(label, (start, start))
-        if start < last:
+        if start < last_end.get(label, 0):
             return {}
-        bounds[label] = first, end
+        last_end[label] = end
         totals[label] += end - start
         for i in range(bisect_right(ends, start), len(spans)):
             left, right, name = spans[i]
@@ -84,15 +83,14 @@ def match(segments, spans):
         if (seconds >= 3 and seconds >= .75 * totals[label]
                 and (not rest or rest[0][1] < .15 * totals[label])):
             result[label] = name
-    # A diarizer may allocate fresh labels in later chunks. Reject competing
-    # labels for the same person in overlapping time ranges.
-    conflicts = set()
-    for label, name in result.items():
-        for other in result:
-            if (other != label and result[other] == name
-                    and bounds[label][0] < bounds[other][1] and bounds[other][0] < bounds[label][1]):
-                conflicts.update((label, other))
-    return {k: v for k, v in result.items() if k not in conflicts}
+    # A lit tile identifies an account. Several people can take turns at
+    # its microphone. Without a reliable voice identity, even non-overlapping
+    # labels (including fresh labels in later windows) must stay separate.
+    def key(name):
+        return " ".join(name.casefold().split())
+
+    counts = Counter(key(name) for name in result.values())
+    return {label: name for label, name in result.items() if counts[key(name)] == 1}
 
 
 def apply(recording):
